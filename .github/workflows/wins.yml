@@ -55,6 +55,12 @@ jobs:
           # profile path alias (a real rename is impossible while logged in)
           New-Item -ItemType Junction -Path C:\Users\RbnsnSaJiD -Target $env:USERPROFILE | Out-Null
 
+          # dark mode (Windows and apps)
+          $k = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+          New-Item $k -ErrorAction SilentlyContinue | Out-Null
+          Set-ItemProperty $k AppsUseLightTheme 0 -Type DWord
+          Set-ItemProperty $k SystemUsesLightTheme 0 -Type DWord
+
           # icon hide
           Set-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" HideIcons 1
           Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
@@ -127,6 +133,7 @@ jobs:
           Start-Process -FilePath $edge -ArgumentList @(
             "--user-data-dir=$profileDir",
             "--no-first-run",
+            "--force-dark-mode",
             "--no-default-browser-check",
             "--window-position=320,115",
             "--window-size=1280,820",
@@ -137,7 +144,7 @@ jobs:
           $win = [IntPtr]::Zero
           for ($i = 0; $i -lt 120 -and $win -eq [IntPtr]::Zero; $i++) {
             Start-Sleep -Milliseconds 500
-            $win = [T]::Find("CleanYourTV")
+            $win = [T]::Find("cleanyourtv")
           }
           if ($win -ne [IntPtr]::Zero) {
             [T]::ShowWindow($win, 9) | Out-Null
@@ -164,7 +171,7 @@ jobs:
           $sw = [Diagnostics.Stopwatch]::StartNew()
           Set-Date (Get-Date -Year 2026 -Month 11 -Day 3 -Hour 1 -Minute 23 -Second 0) | Out-Null
           try {
-            foreach ($title in @("wsl.exe", "System Properties")) {
+            foreach ($title in @("wsl.exe", "Performance Options", "System Properties")) {
               $hPop = [T]::Find($title)
               if ($hPop -ne [IntPtr]::Zero) {
                 [T]::PostMessage($hPop, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
