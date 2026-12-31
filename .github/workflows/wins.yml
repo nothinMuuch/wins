@@ -1,0 +1,193 @@
+name: win11-shot
+on: workflow_dispatch
+
+jobs:
+  shot:
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - shell: powershell
+        run: |
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class W {
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+            public static extern int ChangeDisplaySettingsW(byte[] mode, int flags);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+            public static extern bool SystemParametersInfoW(int a, int b, string c, int d);
+            [DllImport("user32.dll")]
+            public static extern bool SetProcessDPIAware();
+          }
+          "@
+          [W]::SetProcessDPIAware()
+
+          # resolution
+          $w = 1920; $h = 1080
+          $dm = New-Object byte[] 220
+          [BitConverter]::GetBytes([int16]220).CopyTo($dm, 68)
+          [BitConverter]::GetBytes([int]0x180000).CopyTo($dm, 72)
+          [BitConverter]::GetBytes([int]$w).CopyTo($dm, 172)
+          [BitConverter]::GetBytes([int]$h).CopyTo($dm, 176)
+          "resolution result: $([W]::ChangeDisplaySettingsW($dm, 0))"
+
+          # privacy setup screen
+          $key = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE"
+          New-Item $key -Force | Out-Null
+          Set-ItemProperty $key DisablePrivacyExperience 1 -Type DWord
+          Get-Process WWAHost, UserOOBEBroker, msoobe, CloudExperienceHostBroker -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 3
+
+          # display name and login name (profile folder stays C:\Users\runneradmin)
+          Set-LocalUser -Name $env:USERNAME -FullName "RbnsnSaJiD"
+          Rename-LocalUser -Name $env:USERNAME -NewName "RbnsnSaJiD"
+
+          # search highlights (image in the search box) off
+          $k = "HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings"
+          New-Item $k -Force -ErrorAction SilentlyContinue | Out-Null
+          Set-ItemProperty $k IsDynamicSearchBoxEnabled 0 -Type DWord
+          $k = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search"
+          New-Item $k -Force -ErrorAction SilentlyContinue | Out-Null
+          Set-ItemProperty $k EnableDynamicContentInWSB 0 -Type DWord
+          Stop-Process -Name SearchHost -Force -ErrorAction SilentlyContinue
+
+          # profile path alias (a real rename is impossible while logged in)
+          New-Item -ItemType Junction -Path C:\Users\RbnsnSaJiD -Target $env:USERPROFILE | Out-Null
+
+          # icon hide
+          Set-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" HideIcons 1
+          Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+          Start-Sleep 5
+          if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer }
+          Start-Sleep 15
+
+          # wallpaper
+          [W]::SystemParametersInfoW(20, 0, "$PWD\wallpaper.png", 3)
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          Start-Sleep 5
+
+          # window helpers
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class T {
+            [StructLayout(LayoutKind.Sequential)]
+            public struct AccentPolicy {
+              public int AccentState;
+              public int AccentFlags;
+              public int GradientColor;
+              public int AnimationId;
+            }
+            [StructLayout(LayoutKind.Sequential)]
+            public struct WindowCompositionAttributeData {
+              public int Attribute;
+              public IntPtr Data;
+              public int SizeOfData;
+            }
+            [DllImport("user32.dll")] public static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
+            [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int ht, bool r);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int nCmdShow);
+            [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+            [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v);
+            [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(IntPtr h, uint c, byte a, uint f);
+            [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+            public delegate bool Cb(IntPtr h, IntPtr p);
+            [DllImport("user32.dll")] public static extern bool EnumWindows(Cb c, IntPtr p);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int n);
+            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+            public static IntPtr Find(string t) {
+              IntPtr found = IntPtr.Zero;
+              EnumWindows((h, p) => {
+                var s = new System.Text.StringBuilder(512);
+                GetWindowTextW(h, s, 512);
+                if (s.ToString().Contains(t)) { found = h; return false; }
+                return true;
+              }, IntPtr.Zero);
+              return found;
+            }
+          }
+          "@
+
+          # open the page in Edge (preinstalled)
+          $edge = @(
+            "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+            "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $edge) { throw "Edge not found on runner." }
+
+          # skip Edge's first-run screen
+          $k = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
+          New-Item $k -Force | Out-Null
+          Set-ItemProperty $k HideFirstRunExperience 1 -Type DWord
+
+          $url = "https://github.com/Gathin23/CleanYourTV"
+          $profileDir = "$env:TEMP\edge-shot-profile"
+          New-Item -ItemType Directory -Path $profileDir -Force | Out-Null
+          Start-Process -FilePath $edge -ArgumentList @(
+            "--user-data-dir=$profileDir",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--window-position=320,115",
+            "--window-size=1280,820",
+            $url
+          )
+
+          # wait until the page title shows up (max 60s)
+          $win = [IntPtr]::Zero
+          for ($i = 0; $i -lt 120 -and $win -eq [IntPtr]::Zero; $i++) {
+            Start-Sleep -Milliseconds 500
+            $win = [T]::Find("CleanYourTV")
+          }
+          if ($win -ne [IntPtr]::Zero) {
+            [T]::ShowWindow($win, 9) | Out-Null
+            [T]::MoveWindow($win, 320, 115, 1280, 820, $true) | Out-Null
+          } else {
+            Write-Warning "Page did not load in time."
+          }
+
+          # close Start menu & popups
+          [T]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero)
+          [T]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
+          Stop-Process -Name StartMenuExperienceHost, wsl -Force -ErrorAction SilentlyContinue
+
+          # wait 5 seconds for the page to render
+          Start-Sleep 5
+
+          # fake date only for the screenshot (GMT+6)
+          Set-TimeZone -Id "Bangladesh Standard Time"
+          Stop-Service w32time, vmictimesync -Force -ErrorAction SilentlyContinue
+          $real = Get-Date
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          Set-Date (Get-Date -Year 2026 -Month 11 -Day 3 -Hour 1 -Minute 23 -Second 0) | Out-Null
+          try {
+            foreach ($title in @("wsl.exe", "System Properties")) {
+              $hPop = [T]::Find($title)
+              if ($hPop -ne [IntPtr]::Zero) {
+                [T]::PostMessage($hPop, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+              }
+            }
+            Start-Sleep 1
+
+            # screenshot
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($img)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+
+            # cover the Test Mode watermark with the same part of the wallpaper
+            $wp = [System.Drawing.Image]::FromFile("$PWD\wallpaper.png")
+            $s = [Math]::Max($b.Width / $wp.Width, $b.Height / $wp.Height)
+            $ox = ($wp.Width * $s - $b.Width) / 2
+            $oy = ($wp.Height * $s - $b.Height) / 2
+            $dst = New-Object System.Drawing.Rectangle 1700, 970, 220, 62
+            $g.DrawImage($wp, $dst, [single]((1700 + $ox) / $s), [single]((970 + $oy) / $s), [single](220 / $s), [single](62 / $s), [System.Drawing.GraphicsUnit]::Pixel)
+            $img.Save("$PWD\shot.png")
+          } finally {
+            Set-Date $real.Add($sw.Elapsed) | Out-Null
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshot
+          path: shot.png
