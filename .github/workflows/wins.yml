@@ -144,6 +144,9 @@ jobs:
             [T]::MoveWindow($win, 320, 115, 1280, 820, $true) | Out-Null
           } else {
             Write-Warning "Page did not load in time."
+            Get-Process msedge -ErrorAction SilentlyContinue |
+              Where-Object MainWindowTitle |
+              ForEach-Object { "Edge title: $($_.MainWindowTitle)" }
           }
 
           # close Start menu & popups
