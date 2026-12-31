@@ -1,0 +1,27 @@
+name: debug-rdp
+on: workflow_dispatch
+
+jobs:
+  debug:
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+
+      - name: Enable RDP
+        shell: pwsh
+        env:
+          RDP_PASSWORD: ${{ secrets.RDP_PASSWORD }}
+        run: |
+          Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' fDenyTSConnections 0
+          Enable-NetFirewallRule -DisplayGroup 'Remote Desktop'
+          $p = ConvertTo-SecureString $env:RDP_PASSWORD -AsPlainText -Force
+          Set-LocalUser -Name runneradmin -Password $p
+          tailscale ip -4
+
+      - name: Keep alive
+        run: Start-Sleep -Seconds 3000
