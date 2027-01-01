@@ -4,7 +4,7 @@ on: workflow_dispatch
 jobs:
   debug:
     runs-on: windows-11-arm
-    timeout-minutes: 60
+    timeout-minutes: 130
     steps:
       - uses: actions/checkout@v7
 
@@ -24,4 +24,4 @@ jobs:
           tailscale ip -4
 
       - name: Keep alive
-        run: Start-Sleep -Seconds 3000
+        run: Start-Sleep -Seconds 7200
